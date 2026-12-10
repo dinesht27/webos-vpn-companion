@@ -1,0 +1,8 @@
+{
+  "id": "org.example.vpncompanion",
+  "version": "0.1.0",
+  "vendor": "Personal",
+  "type": "web",
+  "main": "index.html",
+  "title": "VPN Companion"
+}

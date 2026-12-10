@@ -1,0 +1,29 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "apps/webos-tv"
+    },
+    {
+      "path": "apps/local-gateway"
+    },
+    {
+      "path": "apps/control-api"
+    },
+    {
+      "path": "apps/gateway-agent"
+    },
+    {
+      "path": "packages/domain"
+    },
+    {
+      "path": "packages/application"
+    },
+    {
+      "path": "packages/contracts"
+    },
+    {
+      "path": "packages/config"
+    }
+  ]
+}

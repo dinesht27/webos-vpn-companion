@@ -1,0 +1,119 @@
+# Review-only draft. Images, WireGuard configuration, and host networking require validation.
+services:
+  postgres:
+    profiles: [staging]
+    image: ${VPN_POSTGRES_IMAGE:?Set a reviewed pinned PostgreSQL image}
+    environment:
+      POSTGRES_USER: vpn_service
+      POSTGRES_DB: vpn_service
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    init: true
+    security_opt: [no-new-privileges:true]
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["vpn_postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vpn_service -d vpn_service"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+  migrate:
+    profiles: [staging]
+    image: ${VPN_RUNTIME_IMAGE:?Set a reviewed pinned runtime image}
+    network_mode: host
+    user: ${VPN_SERVICE_USER:?Set the service UID:GID}
+    init: true
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777,noexec,nosuid,nodev"]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    command: ["node", "apps/control-api/dist/migrate-cli.js"]
+    environment:
+      VPN_DATABASE_URL_FILE: /run/vpn-secrets/database-url
+    volumes:
+      - ${VPN_SECRET_DIRECTORY:?Set the secret directory}:/run/vpn-secrets:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+  control-api:
+    profiles: [staging]
+    image: ${VPN_RUNTIME_IMAGE:?Set a reviewed pinned runtime image}
+    network_mode: host
+    user: ${VPN_SERVICE_USER:?Set the service UID:GID}
+    init: true
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777,noexec,nosuid,nodev"]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    command: ["node", "apps/control-api/dist/main.js"]
+    environment:
+      VPN_DATABASE_URL_FILE: /run/vpn-secrets/database-url
+      VPN_API_TOKEN_FILE: /run/vpn-secrets/api-token
+      VPN_AGENT_SOCKET: /run/vpn-agent/agent.sock
+      VPN_API_PORT: "3000"
+    volumes:
+      - ${VPN_SECRET_DIRECTORY:?Set the secret directory}:/run/vpn-secrets:ro
+      - ${VPN_SOCKET_DIRECTORY:?Set the private socket directory}:/run/vpn-agent
+    depends_on:
+      postgres: { condition: service_healthy }
+      gateway-agent: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "node", "-e", "const f=require('node:fs'),h=require('node:http');const r=h.get('http://127.0.0.1:3000/health',{headers:{authorization:'Bearer '+f.readFileSync(process.env.VPN_API_TOKEN_FILE,'utf8').trim()}},x=>process.exit(x.statusCode===200?0:1));r.on('error',()=>process.exit(1));"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+  gateway-agent:
+    profiles: [staging]
+    image: ${VPN_RUNTIME_IMAGE:?Set a reviewed pinned runtime image}
+    network_mode: host
+    user: ${VPN_SERVICE_USER:?Set the service UID:GID}
+    init: true
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777,noexec,nosuid,nodev"]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN]
+    command: ["node", "apps/gateway-agent/dist/main.js"]
+    environment:
+      VPN_DATABASE_URL_FILE: /run/vpn-secrets/database-url
+      VPN_AGENT_SOCKET: /run/vpn-agent/agent.sock
+      VPN_WG_INTERFACE: ${VPN_CLOUD_WG_INTERFACE:?Set the cloud WireGuard interface}
+    volumes:
+      - ${VPN_SECRET_DIRECTORY:?Set the secret directory}:/run/vpn-secrets:ro
+      - ${VPN_SOCKET_DIRECTORY:?Set the private socket directory}:/run/vpn-agent
+      - ${VPN_WG_DIRECTORY:?Set the reviewed WireGuard directory}:/etc/wireguard:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "node", "-e", "const h=require('node:http');const r=h.get({socketPath:process.env.VPN_AGENT_SOCKET,path:'/health'},x=>{let d='';x.on('data',c=>d+=c);x.on('end',()=>{try{process.exit(x.statusCode===200&&JSON.parse(d).healthy===true?0:1)}catch{process.exit(1)}})});r.on('error',()=>process.exit(1));"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+  caddy:
+    profiles: [staging]
+    image: ${VPN_CADDY_IMAGE:?Set a reviewed pinned Caddy image}
+    network_mode: host
+    init: true
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777,noexec,nosuid,nodev"]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    environment:
+      VPN_DOMAIN: ${VPN_DOMAIN:?Set the public staging domain}
+    volumes:
+      - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+secrets:
+  postgres_password:
+    file: ${VPN_POSTGRES_PASSWORD_FILE:?Set a local secret file path}
+volumes:
+  vpn_postgres:
+  caddy_data:
+  caddy_config:

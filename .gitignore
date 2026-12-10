@@ -1,0 +1,53 @@
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+secrets/
+credentials/
+
+# Local machine and editor files
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Node.js and build output
+node_modules/
+dist/
+build/
+coverage/
+.cache/
+
+# WebOS packaging output
+*.ipk
+*.wgt
+
+# Terraform local state and variables
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+crash.log
+
+# Local logs and temporary files
+*.log
+tmp/
+temp/
+

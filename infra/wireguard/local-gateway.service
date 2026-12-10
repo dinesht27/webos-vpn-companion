@@ -1,0 +1,31 @@
+# Review-only draft. Do not enable until firewall, privilege and TV validation succeed.
+[Unit]
+Description=LG VPN local control gateway
+Wants=network-online.target
+After=network-online.target nftables.service
+After=lg-vpn-firewall.service
+Requires=nftables.service lg-vpn-firewall.service
+
+[Service]
+Type=simple
+User=lgvpn
+Group=lgvpn
+EnvironmentFile=/etc/lg-vpn/local.env
+EnvironmentFile=/etc/lg-vpn/firewall.env
+WorkingDirectory=/opt/lg-vpn
+ExecStart=/usr/bin/node /opt/lg-vpn/apps/local-gateway/dist/main.js
+ExecStartPre=/opt/lg-vpn/scripts/install-local-firewall.sh block
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+RuntimeDirectory=lg-vpn
+RuntimeDirectoryMode=0700
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

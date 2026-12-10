@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:17.4-alpine
+    environment:
+      POSTGRES_USER: lg_vpn_dev
+      POSTGRES_DB: lg_vpn_dev
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a local development password}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+  fake-gateway:
+    image: node:24.14.0-alpine
+    working_dir: /app
+    command: ["node", "fake-gateway.mjs"]
+    volumes:
+      - ./fake-gateway.mjs:/app/fake-gateway.mjs:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+volumes:
+  postgres_data:

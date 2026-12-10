@@ -1,0 +1,40 @@
+{
+  "name": "lg-vpn",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --build",
+    "test": "vitest run tests/unit",
+    "test:integration": "vitest run tests/integration --testTimeout=15000",
+    "test:routing-policy": "vitest run tests/integration/routing-policy.test.ts",
+    "test:e2e": "vitest run tests/e2e",
+    "build": "tsc --build",
+    "package:webos": "npm run build && node scripts/package-webos.mjs",
+    "start:control": "node apps/control-api/dist/main.js",
+    "start:agent": "node apps/gateway-agent/dist/main.js",
+    "start:local": "node apps/local-gateway/dist/main.js",
+    "db:migrate": "node apps/control-api/dist/migrate-cli.js"
+  },
+  "dependencies": {
+    "fastify": "5.12.8",
+    "maxmind": "5.1.1",
+    "pg": "8.13.3",
+    "pino": "9.6.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "eslint": "9.39.5",
+    "testcontainers": "12.2.2",
+    "typescript": "5.7.3",
+    "vitest": "3.2.7"
+  },
+  "type": "module"
+}
