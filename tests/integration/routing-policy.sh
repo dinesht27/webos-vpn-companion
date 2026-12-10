@@ -17,8 +17,14 @@ ip link set wg0 netns "$gw"; ip link set wgpeer netns "$exitns"
 ip link add wan0 type veth peer name wanpeer
 ip link set wan0 netns "$gw"; ip link set wanpeer netns "$wan"
 
-ip -n "$tv" addr add 192.0.2.2/24 dev tv0; ip -n "$gw" addr add 192.0.2.1/24 dev lan0
 ip -n "$tv" link set tv0 address 02:00:00:00:00:21
+ip -n "$tv" link set tv0 up
+ip -n "$gw" link set lan0 up
+ip -n "$gw" link set wg0 up
+ip -n "$exitns" link set wgpeer up
+ip -n "$gw" link set wan0 up
+ip -n "$wan" link set wanpeer up
+ip -n "$tv" addr add 192.0.2.2/24 dev tv0; ip -n "$gw" addr add 192.0.2.1/24 dev lan0
 ip -n "$gw" addr add 10.77.0.1/24 dev wg0; ip -n "$exitns" addr add 10.77.0.2/24 dev wgpeer
 ip -n "$exitns" addr add 203.0.113.2/24 dev wgpeer; ip -n "$gw" addr add 198.51.100.1/24 dev wan0
 ip -n "$wan" addr add 198.51.100.2/24 dev wanpeer; ip -n "$wan" route add 192.0.2.0/24 via 198.51.100.1
