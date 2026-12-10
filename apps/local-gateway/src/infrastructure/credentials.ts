@@ -1,12 +1,13 @@
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 
-/** Read only a regular, root- or service-owned file with exactly 0600 permissions. */
+/** Read only a regular, root- or service-owned file with 0600 or 0400 permissions. */
 export async function readSecretFile(path: string, serviceUid = process.getuid?.()): Promise<string> {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const stat = await file.stat();
-    if (!stat.isFile() || (stat.mode & 0o7777) !== 0o600 || (stat.uid !== 0 && stat.uid !== serviceUid)) throw new Error('Secret file permissions invalid');
+    const mode = stat.mode & 0o7777;
+    if (!stat.isFile() || (mode !== 0o600 && mode !== 0o400) || (stat.uid !== 0 && stat.uid !== serviceUid)) throw new Error('Secret file permissions invalid');
     const secret = (await file.readFile({ encoding: 'utf8' })).trim();
     if (!secret) throw new Error('Secret file is empty');
     return secret;
