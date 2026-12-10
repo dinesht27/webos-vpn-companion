@@ -46,13 +46,27 @@ rendered=$(mktemp); trap 'rm -f "$rendered"; cleanup' EXIT INT TERM
 sed -e 's/@TV_INTERFACE@/lan0/g' -e 's/@WG_INTERFACE@/wg0/g' "$(dirname "$0")/../../infra/wireguard/local-firewall.nft" > "$rendered"
 ip netns exec "$gw" nft -c -f "$rendered"
 ip netns exec "$gw" nft -f "$rendered"
+ip netns exec "$wan" nft -f - <<'EOF'
+table inet test_probe {
+  chain wan_in {
+    type filter hook prerouting priority 0; policy accept;
+    ip saddr 192.0.2.2 counter name "tv_v4"
+    ip6 saddr fd00:1::2 counter name "tv_v6"
+  }
+  counter tv_v4 {}
+  counter tv_v6 {}
+}
+EOF
 
-wan_before=$(ip -n "$gw" -s link show wan0 | awk '/TX:/{getline; print $1}')
+wan_count() {
+  ip netns exec "$wan" nft list counter inet test_probe "$1" | sed -n 's/.*packets \([0-9]*\).*/\1/p'
+}
+
+[[ "$(wan_count tv_v4)" == "0" && "$(wan_count tv_v6)" == "0" ]] || { echo 'Initial WAN probe counter non-zero.' >&2; exit 1; }
 ip netns exec "$tv" ping -n -c 1 -W 1 198.51.100.2 >/dev/null 2>&1 && { echo 'Unknown-state IPv4 traffic escaped.' >&2; exit 1; } || true
 ip netns exec "$tv" ping -6 -n -c 1 -W 1 2001:db8::2 >/dev/null 2>&1 && { echo 'Unknown-state IPv6 traffic escaped.' >&2; exit 1; } || true
 ip netns exec "$tv" bash -c 'echo x >/dev/udp/198.51.100.2/53' 2>/dev/null || true
-wan_after=$(ip -n "$gw" -s link show wan0 | awk '/TX:/{getline; print $1}')
-[[ "$wan_before" == "$wan_after" ]] || { echo 'Unknown-state DNS or other traffic reached WAN.' >&2; exit 1; }
+[[ "$(wan_count tv_v4)" == "0" && "$(wan_count tv_v6)" == "0" ]] || { echo 'Unknown-state DNS or other traffic reached WAN.' >&2; exit 1; }
 
 # A five-second test lease models kernel expiry; production uses a bounded 30-second lease.
 ip netns exec "$gw" nft add element inet lg_vpn tunnel_v4 '{ 192.0.2.2 timeout 5s }'
@@ -63,6 +77,7 @@ ip netns exec "$tv" ping -6 -n -c 1 -W 1 fd00:77::2 >/dev/null
 ip netns exec "$tv" bash -c 'echo x >/dev/udp/203.0.113.53/53' 2>/dev/null || true
 wg_after=$(ip -n "$gw" -s link show wg0 | awk '/TX:/{getline; print $1}')
 [[ "$wg_after" -gt "$wg_before" ]] || { echo 'Confirmed tunnel policy did not forward.' >&2; exit 1; }
+[[ "$(wan_count tv_v4)" == "0" && "$(wan_count tv_v6)" == "0" ]] || { echo 'Confirmed tunnel traffic leaked to WAN.' >&2; exit 1; }
 sleep 6
 wg_before=$wg_after
 ip netns exec "$tv" ping -n -c 1 -W 1 203.0.113.2 >/dev/null 2>&1 && { echo 'Expired tunnel lease still forwarded.' >&2; exit 1; } || true
@@ -75,10 +90,9 @@ ip netns exec "$gw" nft add element inet lg_vpn normal_tv_mac '{ 02:00:00:00:00:
 ip netns exec "$tv" ping -n -c 1 -W 1 198.51.100.2 >/dev/null
 ip netns exec "$tv" ping -6 -n -c 1 -W 1 2001:db8::2 >/dev/null
 sleep 6
-wan_before=$(ip -n "$gw" -s link show wan0 | awk '/TX:/{getline; print $1}')
+v4_before=$(wan_count tv_v4); v6_before=$(wan_count tv_v6)
 ip netns exec "$tv" ping -n -c 1 -W 1 198.51.100.2 >/dev/null 2>&1 && { echo 'Expired normal-route lease still forwarded.' >&2; exit 1; } || true
 ip netns exec "$tv" ping -6 -n -c 1 -W 1 2001:db8::2 >/dev/null 2>&1 && { echo 'Expired IPv6 normal-route lease still forwarded.' >&2; exit 1; } || true
-wan_after=$(ip -n "$gw" -s link show wan0 | awk '/TX:/{getline; print $1}')
-[[ "$wan_after" == "$wan_before" ]] || { echo 'Traffic passed after normal-route lease expiry.' >&2; exit 1; }
+[[ "$(wan_count tv_v4)" == "$v4_before" && "$(wan_count tv_v6)" == "$v6_before" ]] || { echo 'Traffic passed after normal-route lease expiry.' >&2; exit 1; }
 
 echo 'PASS: unknown-state IPv4/IPv6/DNS blocked; tunnel lease forwarded only via WG and expired; normal-route lease expired.'
