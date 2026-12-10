@@ -58,8 +58,23 @@ table inet test_probe {
 }
 EOF
 
+ip netns exec "$exitns" nft -f - <<'EOF'
+table inet test_wg_probe {
+  chain wg_in {
+    type filter hook prerouting priority 0; policy accept;
+    ip saddr 192.0.2.2 counter name "tv_v4"
+    ip6 saddr fd00:1::2 counter name "tv_v6"
+  }
+  counter tv_v4 {}
+  counter tv_v6 {}
+}
+EOF
+
 wan_count() {
   ip netns exec "$wan" nft list counter inet test_probe "$1" | sed -n 's/.*packets \([0-9]*\).*/\1/p'
+}
+wg_count() {
+  ip netns exec "$exitns" nft list counter inet test_wg_probe "$1" | sed -n 's/.*packets \([0-9]*\).*/\1/p'
 }
 
 [[ "$(wan_count tv_v4)" == "0" && "$(wan_count tv_v6)" == "0" ]] || { echo 'Initial WAN probe counter non-zero.' >&2; exit 1; }
@@ -71,19 +86,18 @@ ip netns exec "$tv" bash -c 'echo x >/dev/udp/198.51.100.2/53' 2>/dev/null || tr
 # A five-second test lease models kernel expiry; production uses a bounded 30-second lease.
 ip netns exec "$gw" nft add element inet lg_vpn tunnel_v4 '{ 192.0.2.2 timeout 5s }'
 ip netns exec "$gw" nft add element inet lg_vpn tunnel_tv_mac '{ 02:00:00:00:00:21 timeout 5s }'
-wg_before=$(ip -n "$gw" -s link show wg0 | awk '/TX:/{getline; print $1}')
+wg_v4_before=$(wg_count tv_v4); wg_v6_before=$(wg_count tv_v6)
 ip netns exec "$tv" ping -n -c 1 -W 1 203.0.113.2 >/dev/null
 ip netns exec "$tv" ping -6 -n -c 1 -W 1 fd00:77::2 >/dev/null
 ip netns exec "$tv" bash -c 'echo x >/dev/udp/203.0.113.53/53' 2>/dev/null || true
-wg_after=$(ip -n "$gw" -s link show wg0 | awk '/TX:/{getline; print $1}')
-[[ "$wg_after" -gt "$wg_before" ]] || { echo 'Confirmed tunnel policy did not forward.' >&2; exit 1; }
+wg_v4_after=$(wg_count tv_v4); wg_v6_after=$(wg_count tv_v6)
+[[ "$wg_v4_after" -gt "$wg_v4_before" && "$wg_v6_after" -gt "$wg_v6_before" ]] || { echo 'Confirmed tunnel policy did not forward.' >&2; exit 1; }
 [[ "$(wan_count tv_v4)" == "0" && "$(wan_count tv_v6)" == "0" ]] || { echo 'Confirmed tunnel traffic leaked to WAN.' >&2; exit 1; }
 sleep 6
-wg_before=$wg_after
+wg_v4_before=$wg_v4_after; wg_v6_before=$wg_v6_after
 ip netns exec "$tv" ping -n -c 1 -W 1 203.0.113.2 >/dev/null 2>&1 && { echo 'Expired tunnel lease still forwarded.' >&2; exit 1; } || true
 ip netns exec "$tv" ping -6 -n -c 1 -W 1 fd00:77::2 >/dev/null 2>&1 && { echo 'Expired IPv6 tunnel lease still forwarded.' >&2; exit 1; } || true
-wg_after=$(ip -n "$gw" -s link show wg0 | awk '/TX:/{getline; print $1}')
-[[ "$wg_after" == "$wg_before" ]] || { echo 'Traffic passed after tunnel lease expiry.' >&2; exit 1; }
+[[ "$(wg_count tv_v4)" == "$wg_v4_before" && "$(wg_count tv_v6)" == "$wg_v6_before" ]] || { echo 'Traffic passed after tunnel lease expiry.' >&2; exit 1; }
 
 ip netns exec "$gw" nft add element inet lg_vpn normal_v4 '{ 192.0.2.2 timeout 5s }'
 ip netns exec "$gw" nft add element inet lg_vpn normal_tv_mac '{ 02:00:00:00:00:21 timeout 5s }'
