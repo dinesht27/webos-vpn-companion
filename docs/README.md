@@ -13,6 +13,8 @@ This documentation describes a staged, Spec Kit-driven project for an LG webOS c
 7. [Deployment](07-deployment.md)
 8. [Implementation roadmap](08-implementation-roadmap.md)
 9. [Security and sensitive data](09-security-and-sensitive-data.md)
+10. [Cloud VM and Intel NUC provisioning](10-cloud-and-nuc-provisioning.md)
+11. [LG webOS TV specs and setup](11-lg-tv-setup-and-specs.md)
 
 ## Key architectural decision
 
